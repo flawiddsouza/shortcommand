@@ -1,5 +1,6 @@
 shortcommands:
   - name: Test
+    cwd: "~"
     commands:
       - name: test
         description: This will fail midway through the do sequence

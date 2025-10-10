@@ -293,3 +293,245 @@ func TestBackwardCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func TestShortCommandLevelCwd(t *testing.T) {
+	// Test that commands inherit the shortcommand-level cwd
+	tmpDir := t.TempDir()
+	testConfigPath := filepath.Join(tmpDir, "test-config.yml")
+	shortCommandDir := filepath.Join(tmpDir, "shortcommand-dir")
+	commandDir := filepath.Join(tmpDir, "command-dir")
+
+	// Create test directories
+	if err := os.MkdirAll(shortCommandDir, 0755); err != nil {
+		t.Fatalf("Failed to create shortcommand directory: %v", err)
+	}
+	if err := os.MkdirAll(commandDir, 0755); err != nil {
+		t.Fatalf("Failed to create command directory: %v", err)
+	}
+
+	t.Run("InheritsShortCommandCwd", func(t *testing.T) {
+		// Create config with shortcommand-level cwd
+		configContent := `shortcommands:
+  - name: TestCwd
+    cwd: ` + shortCommandDir + `
+    commands:
+      - name: test
+        description: Test shortcommand-level cwd
+        do:
+          - pwd > output.txt
+`
+
+		if err := os.WriteFile(testConfigPath, []byte(configContent), 0644); err != nil {
+			t.Fatalf("Failed to create test config: %v", err)
+		}
+
+		// Set environment variable for config
+		oldConfig := os.Getenv("SHORTCOMMAND_CONFIG")
+		os.Setenv("SHORTCOMMAND_CONFIG", testConfigPath)
+		defer os.Setenv("SHORTCOMMAND_CONFIG", oldConfig)
+
+		// Run command
+		exitCode := run([]string{"TestCwd", "test"}, false, false)
+
+		if exitCode != 0 {
+			t.Fatalf("Expected exit code 0, got %d", exitCode)
+		}
+
+		// Check that command ran in shortCommandDir
+		outputFile := filepath.Join(shortCommandDir, "output.txt")
+		content, err := os.ReadFile(outputFile)
+		if err != nil {
+			t.Fatalf("Failed to read output file: %v", err)
+		}
+
+		pwd := strings.TrimSpace(string(content))
+		if pwd != shortCommandDir {
+			t.Errorf("Expected command to run in %s, but ran in %s", shortCommandDir, pwd)
+		}
+	})
+
+	t.Run("CommandCwdOverridesShortCommandCwd", func(t *testing.T) {
+		// Create config with both shortcommand-level and command-level cwd
+		configContent := `shortcommands:
+  - name: TestCwd
+    cwd: ` + shortCommandDir + `
+    commands:
+      - name: test
+        description: Test command-level cwd override
+        cwd: ` + commandDir + `
+        do:
+          - pwd > output.txt
+`
+
+		if err := os.WriteFile(testConfigPath, []byte(configContent), 0644); err != nil {
+			t.Fatalf("Failed to create test config: %v", err)
+		}
+
+		// Set environment variable for config
+		oldConfig := os.Getenv("SHORTCOMMAND_CONFIG")
+		os.Setenv("SHORTCOMMAND_CONFIG", testConfigPath)
+		defer os.Setenv("SHORTCOMMAND_CONFIG", oldConfig)
+
+		// Run command
+		exitCode := run([]string{"TestCwd", "test"}, false, false)
+
+		if exitCode != 0 {
+			t.Fatalf("Expected exit code 0, got %d", exitCode)
+		}
+
+		// Check that command ran in commandDir (command-level cwd takes precedence)
+		outputFile := filepath.Join(commandDir, "output.txt")
+		content, err := os.ReadFile(outputFile)
+		if err != nil {
+			t.Fatalf("Failed to read output file: %v", err)
+		}
+
+		pwd := strings.TrimSpace(string(content))
+		if pwd != commandDir {
+			t.Errorf("Expected command to run in %s (command-level cwd), but ran in %s", commandDir, pwd)
+		}
+	})
+
+	t.Run("MultipleCommandsShareShortCommandCwd", func(t *testing.T) {
+		// Create config with multiple commands sharing shortcommand-level cwd
+		configContent := `shortcommands:
+  - name: TestCwd
+    cwd: ` + shortCommandDir + `
+    commands:
+      - name: test1
+        description: Test command 1
+        do:
+          - echo "test1" > output1.txt
+      - name: test2
+        description: Test command 2
+        do:
+          - echo "test2" > output2.txt
+`
+
+		if err := os.WriteFile(testConfigPath, []byte(configContent), 0644); err != nil {
+			t.Fatalf("Failed to create test config: %v", err)
+		}
+
+		// Set environment variable for config
+		oldConfig := os.Getenv("SHORTCOMMAND_CONFIG")
+		os.Setenv("SHORTCOMMAND_CONFIG", testConfigPath)
+		defer os.Setenv("SHORTCOMMAND_CONFIG", oldConfig)
+
+		// Run first command
+		exitCode := run([]string{"TestCwd", "test1"}, false, false)
+		if exitCode != 0 {
+			t.Fatalf("Expected exit code 0 for test1, got %d", exitCode)
+		}
+
+		// Run second command
+		exitCode = run([]string{"TestCwd", "test2"}, false, false)
+		if exitCode != 0 {
+			t.Fatalf("Expected exit code 0 for test2, got %d", exitCode)
+		}
+
+		// Check that both commands created files in shortCommandDir
+		output1File := filepath.Join(shortCommandDir, "output1.txt")
+		output2File := filepath.Join(shortCommandDir, "output2.txt")
+
+		if _, err := os.Stat(output1File); os.IsNotExist(err) {
+			t.Errorf("Expected output1.txt to exist in %s", shortCommandDir)
+		}
+
+		if _, err := os.Stat(output2File); os.IsNotExist(err) {
+			t.Errorf("Expected output2.txt to exist in %s", shortCommandDir)
+		}
+	})
+
+	t.Run("ShortCommandCwdWithTilde", func(t *testing.T) {
+		// Create config with tilde in shortcommand-level cwd
+		configContent := `shortcommands:
+  - name: TestCwd
+    cwd: "~"
+    commands:
+      - name: test
+        description: Test tilde expansion in shortcommand-level cwd
+        do:
+          - pwd > test-shortcommand-cwd.txt
+`
+
+		if err := os.WriteFile(testConfigPath, []byte(configContent), 0644); err != nil {
+			t.Fatalf("Failed to create test config: %v", err)
+		}
+
+		// Set environment variable for config
+		oldConfig := os.Getenv("SHORTCOMMAND_CONFIG")
+		os.Setenv("SHORTCOMMAND_CONFIG", testConfigPath)
+		defer os.Setenv("SHORTCOMMAND_CONFIG", oldConfig)
+
+		// Run command
+		exitCode := run([]string{"TestCwd", "test"}, false, false)
+
+		if exitCode != 0 {
+			t.Fatalf("Expected exit code 0, got %d", exitCode)
+		}
+
+		// Check that command ran in home directory
+		homeDir, _ := os.UserHomeDir()
+		outputFile := filepath.Join(homeDir, "test-shortcommand-cwd.txt")
+		defer os.Remove(outputFile) // Clean up
+
+		content, err := os.ReadFile(outputFile)
+		if err != nil {
+			t.Fatalf("Failed to read output file: %v", err)
+		}
+
+		pwd := strings.TrimSpace(string(content))
+		if pwd != homeDir {
+			t.Errorf("Expected command to run in home directory %s, but ran in %s", homeDir, pwd)
+		}
+	})
+
+	t.Run("ShortCommandCwdWithEnvVar", func(t *testing.T) {
+		// Set a test environment variable
+		testEnvDir := filepath.Join(tmpDir, "env-dir")
+		if err := os.MkdirAll(testEnvDir, 0755); err != nil {
+			t.Fatalf("Failed to create env directory: %v", err)
+		}
+		os.Setenv("TEST_CWD_DIR", testEnvDir)
+		defer os.Unsetenv("TEST_CWD_DIR")
+
+		// Create config with environment variable in shortcommand-level cwd
+		configContent := `shortcommands:
+  - name: TestCwd
+    cwd: "$TEST_CWD_DIR"
+    commands:
+      - name: test
+        description: Test env var expansion in shortcommand-level cwd
+        do:
+          - pwd > output.txt
+`
+
+		if err := os.WriteFile(testConfigPath, []byte(configContent), 0644); err != nil {
+			t.Fatalf("Failed to create test config: %v", err)
+		}
+
+		// Set environment variable for config
+		oldConfig := os.Getenv("SHORTCOMMAND_CONFIG")
+		os.Setenv("SHORTCOMMAND_CONFIG", testConfigPath)
+		defer os.Setenv("SHORTCOMMAND_CONFIG", oldConfig)
+
+		// Run command
+		exitCode := run([]string{"TestCwd", "test"}, false, false)
+
+		if exitCode != 0 {
+			t.Fatalf("Expected exit code 0, got %d", exitCode)
+		}
+
+		// Check that command ran in env directory
+		outputFile := filepath.Join(testEnvDir, "output.txt")
+		content, err := os.ReadFile(outputFile)
+		if err != nil {
+			t.Fatalf("Failed to read output file: %v", err)
+		}
+
+		pwd := strings.TrimSpace(string(content))
+		if pwd != testEnvDir {
+			t.Errorf("Expected command to run in env directory %s, but ran in %s", testEnvDir, pwd)
+		}
+	})
+}

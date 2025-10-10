@@ -25,6 +25,7 @@ type Config struct {
 
 type ShortCommand struct {
 	Name     string    `yaml:"name"`
+	CurrentWorkingDirectory string   `yaml:"cwd"`
 	Commands []Command `yaml:"commands"`
 }
 
@@ -306,58 +307,61 @@ func run(args []string, forceFlag, clearCacheFlag bool) int {
 		return 0
 	}
 
-	for _, shortCommand := range parsedConfig.ShortCommands {
-		if shortCommand.Name == args[0] {
-			for _, command := range shortCommand.Commands {
-				if command.Name == args[1] {
-					fmt.Println(shortCommand.Name, ">", command.Name, ":", command.Description)
+       for _, shortCommand := range parsedConfig.ShortCommands {
+	       if shortCommand.Name == args[0] {
+		       for _, command := range shortCommand.Commands {
+			       if command.Name == args[1] {
+				       fmt.Println(shortCommand.Name, ">", command.Name, ":", command.Description)
 
-					// Resolve working directory once for cache path
-					cwd := command.CurrentWorkingDirectory
-					if cwd == "" {
-						cwd, _ = os.Getwd()
-					} else {
-						cwd = os.ExpandEnv(cwd)
-						if strings.HasPrefix(cwd, "~") {
-							home, _ := os.UserHomeDir()
-							cwd = home + cwd[1:]
-						}
-					}
+				       // Determine working directory: command > shortcommand > process cwd
+				       cwd := command.CurrentWorkingDirectory
+				       if cwd == "" {
+					       cwd = shortCommand.CurrentWorkingDirectory
+				       }
+				       if cwd == "" {
+					       cwd, _ = os.Getwd()
+				       } else {
+					       cwd = os.ExpandEnv(cwd)
+					       if strings.HasPrefix(cwd, "~") {
+						       home, _ := os.UserHomeDir()
+						       cwd = home + cwd[1:]
+					       }
+				       }
 
-					cacheFilePath := getCacheFilePath(shortCommand.Name, command.Name, cwd)
+				       cacheFilePath := getCacheFilePath(shortCommand.Name, command.Name, cwd)
 
-					for i, step := range command.Do {
-						// Check if we should skip this command
-						if !forceFlag && shouldSkipCommand(step, cwd, cacheFilePath) {
-							fmt.Printf("%s⏭️  Skipping: %s (no changes detected)%s\n",
-								ConsoleColors["Yellow"], step.Command, ConsoleColors["Reset"])
-							continue
-						}
+				       for i, step := range command.Do {
+					       // Check if we should skip this command
+					       if !forceFlag && shouldSkipCommand(step, cwd, cacheFilePath) {
+						       fmt.Printf("%s⏭️  Skipping: %s (no changes detected)%s\n",
+							       ConsoleColors["Yellow"], step.Command, ConsoleColors["Reset"])
+						       continue
+					       }
 
-						fmt.Println(">", step.Command)
-						err = executeCommand(step.Command, command.CurrentWorkingDirectory)
+					       fmt.Println(">", step.Command)
+					       err = executeCommand(step.Command, cwd)
 
-						if err != nil {
-							if i < len(command.Do)-1 {
-								fmt.Printf("%sNot continuing with the next command in do sequence as previous command errored out%s\n", ConsoleColors["Red"], ConsoleColors["Reset"])
-								return 1
-							}
-						} else {
-							// Update cache if command succeeded and has skip-if-unchanged
-							if err := updateCache(step, cwd, cacheFilePath); err != nil {
-								// Just log the error, don't fail the command
-								fmt.Printf("%sWarning: Failed to update cache: %v%s\n",
-									ConsoleColors["Yellow"], err, ConsoleColors["Reset"])
-							}
-						}
-					}
-					fmt.Println()
-					return 0
-				}
-			}
-			break
-		}
-	}
+					       if err != nil {
+						       if i < len(command.Do)-1 {
+							       fmt.Printf("%sNot continuing with the next command in do sequence as previous command errored out%s\n", ConsoleColors["Red"], ConsoleColors["Reset"])
+							       return 1
+						       }
+					       } else {
+						       // Update cache if command succeeded and has skip-if-unchanged
+						       if err := updateCache(step, cwd, cacheFilePath); err != nil {
+							       // Just log the error, don't fail the command
+							       fmt.Printf("%sWarning: Failed to update cache: %v%s\n",
+								       ConsoleColors["Yellow"], err, ConsoleColors["Reset"])
+						       }
+					       }
+				       }
+				       fmt.Println()
+				       return 0
+			       }
+		       }
+		       break
+	       }
+       }
 
 	fmt.Println("No matching command found for given arguments")
 	return 1
