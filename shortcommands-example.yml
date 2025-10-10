@@ -36,3 +36,13 @@ shortcommands:
           - cat test-cat.txt
           - rm test-cat.txt
           - ls
+      - name: test-cache
+        description: Demonstrates conditional command execution with caching
+        cwd: .
+        do:
+          - echo "Step 1: Always runs"
+          - command: echo "Step 2: Only runs if package.json or package-lock.json changed"
+            skip-if-unchanged:
+              - package.json
+              - package-lock.json
+          - echo "Step 3: Always runs"
