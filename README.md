@@ -1,3 +1,5 @@
+
+
 # shortcommand
 
 Easily run a set of commands quickly using a yaml configuration file
@@ -158,7 +160,7 @@ goreleaser build --snapshot --rm-dist
 
 ## Build for release
 ```bash
-go tag vX.X.X
+git tag vX.X.X
 git push origin vX.X.X
 goreleaser release --rm-dist
 ```
